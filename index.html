@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <title>Consistency Dashboard</title>
-<meta name="claude:search" content="A daily check-in tracker for four personal learning goals: an Embedded Systems roadmap, a GSoC open-source track, an ESP32 RFID project, and an AI/ML Coursera roadmap. Has an Exam Mode toggle that shrinks each goal's daily target, per-track phase selectors, a 'most neglected track' suggestion, and a streak counter with a one-day grace period. Resembles a habit tracker or study dashboard.">
+<meta name="claude:search" content="A daily check-in tracker for four personal learning goals: an Embedded Systems roadmap, a GSoC open-source track, an ESP32 RFID project, and an AI/ML Coursera roadmap. Has an Exam Mode toggle that shrinks each goal's daily target, per-track phase selectors, minutes-studied logging, a JSON export of the full daily history across all four subjects, a 'most neglected track' suggestion, and a streak counter with a one-day grace period. Resembles a habit tracker or study dashboard.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <style>
 :root{
@@ -31,14 +31,17 @@ body{
 .wrap{max-width:900px;margin:0 auto;padding:28px 20px 60px}
 h1{font-size:1.5rem;margin:0 0 4px}
 .sub{color:var(--sub);font-size:.92rem;margin:0 0 18px;line-height:1.5}
-.topbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin-bottom:18px}
+.topbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin-bottom:10px}
 .streak{font-size:.95rem;background:var(--chip);border:1px solid var(--line);border-radius:10px;padding:8px 14px}
 .streak b{color:var(--accent)}
+.btns{display:flex;gap:8px;flex-wrap:wrap}
 button.toggle{
   font-family:inherit;font-size:.9rem;cursor:pointer;border-radius:10px;padding:8px 14px;
   border:1px solid var(--line);background:var(--card);color:var(--ink);
 }
 button.toggle.on{background:var(--warn);color:#fff;border-color:var(--warn)}
+.exportrow{display:flex;align-items:center;gap:10px;margin-bottom:16px;flex-wrap:wrap}
+#exportStatus{font-size:.8rem;color:var(--sub)}
 .examnote{display:none;background:var(--chip);border-left:3px solid var(--warn);padding:10px 14px;border-radius:6px;font-size:.88rem;color:var(--sub);margin-bottom:16px;line-height:1.5}
 .examnote.show{display:block}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
@@ -54,6 +57,10 @@ select{
 .action{font-size:.88rem;line-height:1.45;min-height:3.2em}
 .meta{font-size:.78rem;color:var(--sub);margin-top:8px}
 .rowbtn{display:flex;gap:8px;margin-top:10px;align-items:center}
+.minutes{
+  width:58px;font-family:inherit;font-size:.82rem;padding:7px 6px;border-radius:8px;
+  border:1px solid var(--line);background:var(--bg);color:var(--ink);text-align:center;
+}
 .done{
   font-family:inherit;flex:1;cursor:pointer;border-radius:9px;border:1px solid var(--accent2);
   background:transparent;color:var(--accent2);padding:8px;font-size:.85rem;
@@ -69,7 +76,13 @@ footer{margin-top:24px;font-size:.82rem;color:var(--sub);line-height:1.6;border-
 
   <div class="topbar">
     <div class="streak">🔥 Streak: <b id="streakNum">0</b> days</div>
-    <button class="toggle" id="examBtn" onclick="toggleExam()">Exam Mode: OFF</button>
+    <div class="btns">
+      <button class="toggle" id="examBtn" onclick="toggleExam()">Exam Mode: OFF</button>
+    </div>
+  </div>
+  <div class="exportrow">
+    <button class="toggle" onclick="exportData()">⬇ Export JSON</button>
+    <span id="exportStatus"></span>
   </div>
   <div class="examnote" id="examNote">
     <b>Exam Mode is on.</b> Don't try to touch all four today. Check whichever card is marked <b>"Most overdue"</b>, do its exam-minimum, and call it a win. 10–15 minutes, same time of day, counts just as much as a 45-minute session did last month.
@@ -78,8 +91,8 @@ footer{margin-top:24px;font-size:.82rem;color:var(--sub);line-height:1.6;border-
   <div class="grid" id="grid"></div>
 
   <footer>
-    <b>How the streak works:</b> marking any one track done counts for the day. Miss one day and the streak survives (grace day); miss two in a row and it resets — so the cost of a bad day is one check-in, never your whole run.<br><br>
-    <b>Suggested rhythm outside exams:</b> Embedded Roadmap + GSoC skill tracks daily (cheap, parallel per the GSoC plan) · RFID project on longer weekend/evening blocks (it needs real sitting time) · AI roadmap 2–3x/week. All data is stored only in this browser.
+    <b>How the streak works:</b> marking any one track done counts for the day. Miss one day and the streak survives (grace day); miss two in a row and it resets.<br><br>
+    <b>About your data:</b> everything lives only in this browser's local storage, as JSON, keyed to this one artifact — nothing is sent anywhere. Use <b>Export JSON</b> any time to download the full daily history (date, exam mode, and for every one of the 4 subjects: phase, logged-in status, minutes studied) for use in another project.
   </footer>
 </div>
 
@@ -103,11 +116,13 @@ const TRACKS = [
    exam:"15 min: watch one short segment. Skip the exercise for today."}
 ];
 
-let state = {examMode:false, streak:0, lastActive:null, tracks:{}};
+let state = {examMode:false, streak:0, lastActive:null, tracks:{}, days:{}};
 try {
   const raw = localStorage.getItem('consistencyDashboardState');
   if (raw) state = Object.assign(state, JSON.parse(raw));
 } catch(e){ /* start fresh if storage is unavailable or corrupted */ }
+state.days = state.days || {};
+state.tracks = state.tracks || {};
 
 function todayStr(){ return new Date().toISOString().slice(0,10); }
 function daysBetween(a,b){ return Math.round((new Date(b)-new Date(a))/86400000); }
@@ -118,10 +133,26 @@ function toggleExam(){
   save(); render();
 }
 
+function lastLoggedDate(id){
+  const dates = Object.keys(state.days).sort().reverse();
+  for(const d of dates){
+    const rec = state.days[d];
+    if(rec.subjects && rec.subjects[id] && rec.subjects[id].loggedIn) return d;
+  }
+  return null;
+}
+
 function markDone(id){
   const today = todayStr();
-  if(!state.tracks[id]) state.tracks[id] = {last:null};
-  state.tracks[id].last = today;
+  const t = TRACKS.find(x=>x.id===id);
+  const phaseIdx = (state.tracks[id] && state.tracks[id].phase) || 0;
+  const minInput = document.getElementById('min-'+id);
+  const minutes = minInput && minInput.value ? Math.max(0, parseInt(minInput.value,10) || 0) : 0;
+
+  if(!state.days[today]) state.days[today] = {examMode: state.examMode, subjects:{}};
+  state.days[today].examMode = state.examMode;
+  state.days[today].subjects[id] = { phase: t.phases[phaseIdx], loggedIn: true, minutesStudied: minutes };
+
   if(state.lastActive !== today){
     const gap = state.lastActive ? daysBetween(state.lastActive, today) : 1;
     state.streak = (gap <= 2 && state.streak > 0) ? state.streak + 1 : 1;
@@ -143,22 +174,22 @@ function render(){
   btn.classList.toggle('on', state.examMode);
   document.getElementById('examNote').classList.toggle('show', state.examMode);
 
-  // find most-overdue track for the exam-mode suggestion
-  let overdueId = null, oldest = Infinity;
+  let overdueId = null, oldestAge = -1;
   TRACKS.forEach(t=>{
-    const last = state.tracks[t.id] && state.tracks[t.id].last;
+    const last = lastLoggedDate(t.id);
     const age = last ? daysBetween(last, todayStr()) : 999;
-    if(age > oldest || oldest===Infinity){ if(age >= oldest || oldest===Infinity){ } }
-    if(age > (oldest===Infinity?-1:oldest)){ oldest = age; overdueId = t.id; }
+    if(age > oldestAge){ oldestAge = age; overdueId = t.id; }
   });
 
   const grid = document.getElementById('grid');
   grid.innerHTML = '';
+  const today = todayStr();
   TRACKS.forEach(t=>{
-    if(!state.tracks[t.id]) state.tracks[t.id] = {last:null, phase:0};
-    const tr = state.tracks[t.id];
-    const doneToday = tr.last === todayStr();
-    const lastLabel = !tr.last ? 'not logged yet' : doneToday ? 'done today' : (daysBetween(tr.last, todayStr())+' day(s) ago');
+    if(!state.tracks[t.id]) state.tracks[t.id] = {phase:0};
+    const todayRec = state.days[today] && state.days[today].subjects && state.days[today].subjects[t.id];
+    const doneToday = !!(todayRec && todayRec.loggedIn);
+    const last = lastLoggedDate(t.id);
+    const lastLabel = !last ? 'not logged yet' : (last===today ? 'done today' : (daysBetween(last, today)+' day(s) ago'));
     const el = document.createElement('div');
     el.className = 'card';
     el.innerHTML = `
@@ -166,21 +197,64 @@ function render(){
         ${state.examMode && t.id===overdueId ? '<span class="badge">Most overdue</span>' : ''}
       </h2>
       <select onchange="setPhase('${t.id}', this.selectedIndex)">
-        ${t.phases.map((p,i)=>`<option ${i===(tr.phase||0)?'selected':''}>${p}</option>`).join('')}
+        ${t.phases.map((p,i)=>`<option ${i===(state.tracks[t.id].phase||0)?'selected':''}>${p}</option>`).join('')}
       </select>
       <div class="action">${state.examMode ? t.exam : t.normal}</div>
       <div class="meta">Last logged: ${lastLabel}</div>
       <div class="rowbtn">
         <button class="done ${doneToday?'checked':''}" onclick="markDone('${t.id}')">${doneToday ? '✓ Done today' : 'Mark done today'}</button>
+        <input class="minutes" id="min-${t.id}" type="number" min="0" placeholder="min" value="${doneToday && todayRec.minutesStudied ? todayRec.minutesStudied : ''}">
       </div>`;
     grid.appendChild(el);
   });
 }
 
 function setPhase(id, idx){
-  if(!state.tracks[id]) state.tracks[id] = {last:null};
+  if(!state.tracks[id]) state.tracks[id] = {};
   state.tracks[id].phase = idx;
   save();
+}
+
+function buildExportPayload(){
+  const dates = Object.keys(state.days).sort();
+  const days = dates.map(date=>{
+    const rec = state.days[date];
+    const subjects = {};
+    TRACKS.forEach(t=>{
+      const s = rec.subjects && rec.subjects[t.id];
+      subjects[t.id] = {
+        name: t.name,
+        phase: s ? s.phase : null,
+        loggedIn: s ? !!s.loggedIn : false,
+        minutesStudied: s ? (s.minutesStudied || 0) : 0
+      };
+    });
+    return { date, examMode: !!rec.examMode, subjects };
+  });
+  return { exportedAt: new Date().toISOString(), currentStreak: displayStreak(), days };
+}
+
+async function exportData(){
+  const statusEl = document.getElementById('exportStatus');
+  const jsonStr = JSON.stringify(buildExportPayload(), null, 2);
+  try{
+    if(!window.claude || !window.claude.use){
+      statusEl.textContent = 'Download not available in this view — data logged to the browser console instead.';
+      console.log(jsonStr);
+      return;
+    }
+    const downloads = await window.claude.use('downloads');
+    if(!downloads){
+      statusEl.textContent = 'Downloads aren\u2019t enabled for this view.';
+      return;
+    }
+    statusEl.textContent = 'Preparing file\u2026';
+    const result = await downloads.save({filename:'consistency-data.json', data: jsonStr});
+    statusEl.textContent = result.status === 'saved' ? 'Saved \u2713' : 'Sent \u2713';
+  } catch(err){
+    if(err && err.code === 'declined'){ statusEl.textContent = 'Export cancelled.'; }
+    else { statusEl.textContent = 'Could not save: ' + (err && err.message ? err.message : 'unknown error'); }
+  }
 }
 
 render();
