@@ -44,6 +44,8 @@ button.toggle.on{background:var(--warn);color:#fff;border-color:var(--warn)}
 #exportStatus{font-size:.8rem;color:var(--sub)}
 .examnote{display:none;background:var(--chip);border-left:3px solid var(--warn);padding:10px 14px;border-radius:6px;font-size:.88rem;color:var(--sub);margin-bottom:16px;line-height:1.5}
 .examnote.show{display:block}
+.rampbox{background:var(--chip);border-left:3px solid var(--accent2);padding:10px 14px;border-radius:6px;font-size:.85rem;color:var(--sub);margin-bottom:16px;line-height:1.5;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+.rampbox b{color:var(--ink)}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
 @media(max-width:620px){.grid{grid-template-columns:1fr}}
 .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px}
@@ -82,6 +84,7 @@ footer{margin-top:24px;font-size:.82rem;color:var(--sub);line-height:1.6;border-
       <button class="toggle" id="examBtn" onclick="toggleExam()">Exam Mode: OFF</button>
     </div>
   </div>
+  <div class="rampbox" id="rampBox"></div>
   <div class="exportrow">
     <button class="toggle" onclick="exportData()">⬇ Export JSON</button>
     <span id="exportStatus"></span>
@@ -93,6 +96,7 @@ footer{margin-top:24px;font-size:.82rem;color:var(--sub);line-height:1.6;border-
   <div class="grid" id="grid"></div>
 
   <footer>
+    <b>How the ramp works:</b> starting the day you first log anything, the suggested daily session length auto-increases every 2 weeks (15–20 → 25–35 → 40–50 → 60+ min) — the same progressive build-up as any new habit. If a stage still feels effortful rather than automatic, hit <b>Freeze at this stage</b> in the ramp bar; it won’t advance until you resume it.<br><br>
     <b>How the streak works:</b> marking any one track done counts for the day. Miss one day and the streak survives (grace day); miss two in a row and it resets.<br><br>
     <b>About your data:</b> everything lives only in this browser's local storage, as JSON, keyed to this one artifact — nothing is sent anywhere. Use <b>Export JSON</b> any time to download the full daily history (date, exam mode, and per-subject detail — including, for the GSoC/RTEMS card, minutes studying vs. minutes contributing separately) for use in another project.
   </footer>
@@ -118,7 +122,7 @@ const TRACKS = [
    exam:"15 min: watch one short segment. Skip the exercise for today."}
 ];
 
-let state = {examMode:false, streak:0, lastActive:null, tracks:{}, days:{}};
+let state = {examMode:false, streak:0, lastActive:null, tracks:{}, days:{}, startDate:null, rampFrozen:false, rampFrozenBlock:null};
 try {
   const raw = localStorage.getItem('consistencyDashboardState');
   if (raw) state = Object.assign(state, JSON.parse(raw));
@@ -146,6 +150,7 @@ function lastLoggedDate(id){
 
 function markDone(id){
   const today = todayStr();
+  if(!state.startDate) state.startDate = today;
   const t = TRACKS.find(x=>x.id===id);
   if(!state.days[today]) state.days[today] = {examMode: state.examMode, subjects:{}};
   state.days[today].examMode = state.examMode;
@@ -175,12 +180,38 @@ function displayStreak(){
   return gap >= 3 ? 0 : state.streak;
 }
 
+function rampBlock(){
+  if(!state.startDate) return 1;
+  if(state.rampFrozen && state.rampFrozenBlock) return state.rampFrozenBlock;
+  const elapsed = daysBetween(state.startDate, todayStr());
+  return Math.min(Math.floor(elapsed/14)+1, 4);
+}
+function rampRangeText(block){
+  return block<=1 ? '15–20 min' : block===2 ? '25–35 min' : block===3 ? '40–50 min' : '60+ min';
+}
+function toggleRampFreeze(){
+  if(state.rampFrozen){ state.rampFrozen = false; }
+  else { state.rampFrozen = true; state.rampFrozenBlock = rampBlock(); }
+  save(); render();
+}
+
 function render(){
   document.getElementById('streakNum').textContent = displayStreak();
   const btn = document.getElementById('examBtn');
   btn.textContent = 'Exam Mode: ' + (state.examMode ? 'ON' : 'OFF');
   btn.classList.toggle('on', state.examMode);
   document.getElementById('examNote').classList.toggle('show', state.examMode);
+
+  const rb = document.getElementById('rampBox');
+  if(state.examMode){
+    rb.innerHTML = '<span>📈 Ramp is paused while Exam Mode is on — use each card’s exam minimum instead.</span>';
+  } else if(!state.startDate){
+    rb.innerHTML = '<span>📈 Your 2-week ramp starts the day you first log something.</span>';
+  } else {
+    const block = rampBlock();
+    rb.innerHTML = `<span>📈 Since <b>${state.startDate}</b> — suggested daily session right now: <b>${rampRangeText(block)}</b> (auto-increases every 2 weeks).</span>
+      <button class="toggle" onclick="toggleRampFreeze()">${state.rampFrozen ? 'Resume ramp' : 'Freeze at this stage'}</button>`;
+  }
 
   let overdueId = null, oldestAge = -1;
   TRACKS.forEach(t=>{
