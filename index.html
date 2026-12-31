@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Consistency Dashboard</title>
+<meta name="claude:search" content="A daily check-in tracker for four personal learning goals: an Embedded Systems roadmap, a GSoC open-source track, an ESP32 RFID project, and an AI/ML Coursera roadmap. Has an Exam Mode toggle that shrinks each goal's daily target, per-track phase selectors, a 'most neglected track' suggestion, and a streak counter with a one-day grace period. Resembles a habit tracker or study dashboard.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{
+  --bg:#f6f5f2; --card:#ffffff; --ink:#1f1d1b; --sub:#6b6560; --line:#e4e0da;
+  --accent:#b3541e; --accent2:#2f6b4f; --warn:#a3401f; --chip:#efe9e1;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#17150f; --card:#201d18; --ink:#f1ede5; --sub:#a39b8f; --line:#332e26;
+    --accent:#e2884b; --accent2:#5fa784; --chip:#2a251e; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#17150f; --card:#201d18; --ink:#f1ede5; --sub:#a39b8f; --line:#332e26;
+  --accent:#e2884b; --accent2:#5fa784; --chip:#2a251e; color-scheme: dark;
+}
+*{box-sizing:border-box}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{
+  margin:0; background:var(--bg); color:var(--ink);
+  font-family: Georgia, 'Iowan Old Style', serif;
+  padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px) 0;
+}
+.wrap{max-width:900px;margin:0 auto;padding:28px 20px 60px}
+h1{font-size:1.5rem;margin:0 0 4px}
+.sub{color:var(--sub);font-size:.92rem;margin:0 0 18px;line-height:1.5}
+.topbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin-bottom:18px}
+.streak{font-size:.95rem;background:var(--chip);border:1px solid var(--line);border-radius:10px;padding:8px 14px}
+.streak b{color:var(--accent)}
+button.toggle{
+  font-family:inherit;font-size:.9rem;cursor:pointer;border-radius:10px;padding:8px 14px;
+  border:1px solid var(--line);background:var(--card);color:var(--ink);
+}
+button.toggle.on{background:var(--warn);color:#fff;border-color:var(--warn)}
+.examnote{display:none;background:var(--chip);border-left:3px solid var(--warn);padding:10px 14px;border-radius:6px;font-size:.88rem;color:var(--sub);margin-bottom:16px;line-height:1.5}
+.examnote.show{display:block}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+@media(max-width:620px){.grid{grid-template-columns:1fr}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px}
+.card h2{font-size:1.05rem;margin:0 0 2px;display:flex;align-items:center;gap:8px}
+.dot{width:9px;height:9px;border-radius:50%;flex:none}
+.badge{font-size:.68rem;background:var(--accent);color:#fff;padding:2px 7px;border-radius:20px;margin-left:auto}
+select{
+  width:100%;margin:8px 0 10px;font-family:inherit;font-size:.85rem;padding:6px 8px;
+  border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);
+}
+.action{font-size:.88rem;line-height:1.45;min-height:3.2em}
+.meta{font-size:.78rem;color:var(--sub);margin-top:8px}
+.rowbtn{display:flex;gap:8px;margin-top:10px;align-items:center}
+.done{
+  font-family:inherit;flex:1;cursor:pointer;border-radius:9px;border:1px solid var(--accent2);
+  background:transparent;color:var(--accent2);padding:8px;font-size:.85rem;
+}
+.done.checked{background:var(--accent2);color:#fff}
+footer{margin-top:24px;font-size:.82rem;color:var(--sub);line-height:1.6;border-top:1px solid var(--line);padding-top:16px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>🎯 Consistency Dashboard</h1>
+  <p class="sub">Four goals, one daily check-in. The rule: show up small every day, never miss twice. Exam Mode doesn't pause anything — it just shrinks the target.</p>
+
+  <div class="topbar">
+    <div class="streak">🔥 Streak: <b id="streakNum">0</b> days</div>
+    <button class="toggle" id="examBtn" onclick="toggleExam()">Exam Mode: OFF</button>
+  </div>
+  <div class="examnote" id="examNote">
+    <b>Exam Mode is on.</b> Don't try to touch all four today. Check whichever card is marked <b>"Most overdue"</b>, do its exam-minimum, and call it a win. 10–15 minutes, same time of day, counts just as much as a 45-minute session did last month.
+  </div>
+
+  <div class="grid" id="grid"></div>
+
+  <footer>
+    <b>How the streak works:</b> marking any one track done counts for the day. Miss one day and the streak survives (grace day); miss two in a row and it resets — so the cost of a bad day is one check-in, never your whole run.<br><br>
+    <b>Suggested rhythm outside exams:</b> Embedded Roadmap + GSoC skill tracks daily (cheap, parallel per the GSoC plan) · RFID project on longer weekend/evening blocks (it needs real sitting time) · AI roadmap 2–3x/week. All data is stored only in this browser.
+  </footer>
+</div>
+
+<script>
+const TRACKS = [
+  {id:"embedded", name:"Embedded Systems Roadmap", color:"#b3541e",
+   phases:["Phase 0: Foundations","Phase 1: Bare-Metal MCU","Phase 2: Embedded C & Tooling","Phase 3: RTOS & Concurrency","Phase 4: Protocols & Peripherals","Phase 5: Embedded Linux & Drivers","Phase 6: Specialization","Phase 7: Portfolio & Job-Ready"],
+   normal:"30–45 min: Primary resource for your current phase + hands-on board time.",
+   exam:"15 min: re-read your current phase's notes or one datasheet section. No build required."},
+  {id:"gsoc", name:"GSoC Systems Track", color:"#2f6b4f",
+   phases:["A1: Build the target org","A2: Vertical-slice tracing","A3: Git archaeology","A4: Driver/kernel idioms","A5: Reproduce a starter issue","B0–B3: Etiquette + lurking","B4: First contribution sent","B5: Proposal draft"],
+   normal:"20–30 min: trace one function path, or read one mailing-list / MR thread.",
+   exam:"10–15 min: read one git log -p entry or one thread. No coding needed."},
+  {id:"rfid", name:"RFID Attendance Project", color:"#5f6fb3",
+   phases:["Phase 0–1: Toolchain & Registers","Phase 2: RFID Driver (SPI)","Phase 3: OLED Driver (I2C)","Phase 4: WiFi/HTTP","Phase 5–6: Backend + Gemini","Phase 7–8: Dashboard + To-Dos","Phase 9: Mac Integration","Phase 10–11: Hardening & Polish"],
+   normal:"45–60 min hands-on build/debug block — this one needs real sitting time.",
+   exam:"10–15 min: re-read your current phase's datasheet section or plan the next step on paper. No soldering."},
+  {id:"ai", name:"AI Skills Roadmap", color:"#a34f91",
+   phases:["1. Foundations (Python/Math/Pandas)","2. Classical ML","3. Deep Learning","4. NLP & Transformers","5. LLMs","6. Agents"],
+   normal:"25–35 min: one course video + one exercise.",
+   exam:"15 min: watch one short segment. Skip the exercise for today."}
+];
+
+let state = {examMode:false, streak:0, lastActive:null, tracks:{}};
+try {
+  const raw = localStorage.getItem('consistencyDashboardState');
+  if (raw) state = Object.assign(state, JSON.parse(raw));
+} catch(e){ /* start fresh if storage is unavailable or corrupted */ }
+
+function todayStr(){ return new Date().toISOString().slice(0,10); }
+function daysBetween(a,b){ return Math.round((new Date(b)-new Date(a))/86400000); }
+function save(){ try{ localStorage.setItem('consistencyDashboardState', JSON.stringify(state)); }catch(e){} }
+
+function toggleExam(){
+  state.examMode = !state.examMode;
+  save(); render();
+}
+
+function markDone(id){
+  const today = todayStr();
+  if(!state.tracks[id]) state.tracks[id] = {last:null};
+  state.tracks[id].last = today;
+  if(state.lastActive !== today){
+    const gap = state.lastActive ? daysBetween(state.lastActive, today) : 1;
+    state.streak = (gap <= 2 && state.streak > 0) ? state.streak + 1 : 1;
+    state.lastActive = today;
+  }
+  save(); render();
+}
+
+function displayStreak(){
+  if(!state.lastActive) return 0;
+  const gap = daysBetween(state.lastActive, todayStr());
+  return gap >= 3 ? 0 : state.streak;
+}
+
+function render(){
+  document.getElementById('streakNum').textContent = displayStreak();
+  const btn = document.getElementById('examBtn');
+  btn.textContent = 'Exam Mode: ' + (state.examMode ? 'ON' : 'OFF');
+  btn.classList.toggle('on', state.examMode);
+  document.getElementById('examNote').classList.toggle('show', state.examMode);
+
+  // find most-overdue track for the exam-mode suggestion
+  let overdueId = null, oldest = Infinity;
+  TRACKS.forEach(t=>{
+    const last = state.tracks[t.id] && state.tracks[t.id].last;
+    const age = last ? daysBetween(last, todayStr()) : 999;
+    if(age > oldest || oldest===Infinity){ if(age >= oldest || oldest===Infinity){ } }
+    if(age > (oldest===Infinity?-1:oldest)){ oldest = age; overdueId = t.id; }
+  });
+
+  const grid = document.getElementById('grid');
+  grid.innerHTML = '';
+  TRACKS.forEach(t=>{
+    if(!state.tracks[t.id]) state.tracks[t.id] = {last:null, phase:0};
+    const tr = state.tracks[t.id];
+    const doneToday = tr.last === todayStr();
+    const lastLabel = !tr.last ? 'not logged yet' : doneToday ? 'done today' : (daysBetween(tr.last, todayStr())+' day(s) ago');
+    const el = document.createElement('div');
+    el.className = 'card';
+    el.innerHTML = `
+      <h2><span class="dot" style="background:${t.color}"></span>${t.name}
+        ${state.examMode && t.id===overdueId ? '<span class="badge">Most overdue</span>' : ''}
+      </h2>
+      <select onchange="setPhase('${t.id}', this.selectedIndex)">
+        ${t.phases.map((p,i)=>`<option ${i===(tr.phase||0)?'selected':''}>${p}</option>`).join('')}
+      </select>
+      <div class="action">${state.examMode ? t.exam : t.normal}</div>
+      <div class="meta">Last logged: ${lastLabel}</div>
+      <div class="rowbtn">
+        <button class="done ${doneToday?'checked':''}" onclick="markDone('${t.id}')">${doneToday ? '✓ Done today' : 'Mark done today'}</button>
+      </div>`;
+    grid.appendChild(el);
+  });
+}
+
+function setPhase(id, idx){
+  if(!state.tracks[id]) state.tracks[id] = {last:null};
+  state.tracks[id].phase = idx;
+  save();
+}
+
+render();
+</script>
+</body>
+</html>
