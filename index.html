@@ -154,6 +154,8 @@ function markDone(id){
   const t = TRACKS.find(x=>x.id===id);
   if(!state.days[today]) state.days[today] = {examMode: state.examMode, subjects:{}};
   state.days[today].examMode = state.examMode;
+  state.days[today].rampStageMinutes = rampRangeText(rampBlock());
+  state.days[today].rampFrozen = !!state.rampFrozen;
 
   const minInput = document.getElementById('min-'+id);
   const minutes = minInput && minInput.value ? Math.max(0, parseInt(minInput.value,10) || 0) : 0;
@@ -193,6 +195,12 @@ function toggleRampFreeze(){
   if(state.rampFrozen){ state.rampFrozen = false; }
   else { state.rampFrozen = true; state.rampFrozenBlock = rampBlock(); }
   save(); render();
+}
+
+function rampBlockForDate(dateStr){
+  if(!state.startDate) return 1;
+  const elapsed = daysBetween(state.startDate, dateStr);
+  return Math.min(Math.floor(elapsed/14)+1, 4);
 }
 
 function render(){
@@ -295,9 +303,25 @@ function buildExportPayload(){
         };
       }
     });
-    return { date, examMode: !!rec.examMode, subjects };
+    return {
+      date,
+      examMode: !!rec.examMode,
+      rampStageMinutes: (rec.rampStageMinutes !== undefined) ? rec.rampStageMinutes : rampRangeText(rampBlockForDate(date)),
+      rampStageRecorded: rec.rampStageMinutes !== undefined,
+      rampFrozen: (rec.rampFrozen !== undefined) ? !!rec.rampFrozen : false,
+      subjects
+    };
   });
-  return { exportedAt: new Date().toISOString(), currentStreak: displayStreak(), days };
+  return {
+    exportedAt: new Date().toISOString(),
+    currentStreak: displayStreak(),
+    ramp: {
+      startDate: state.startDate,
+      currentStageMinutes: state.startDate ? rampRangeText(rampBlock()) : null,
+      frozen: !!state.rampFrozen
+    },
+    days
+  };
 }
 
 async function exportData(){
